@@ -4,7 +4,7 @@ import { useState } from "react"
 import { Eye, EyeOff, LockKeyhole, X } from "lucide-react"
 import { getStoredToken, clearAuthSession } from "@/lib/api"
 
-export default function ChangePassword() {
+export default function ChangePassword({ minLength = 8 }: { minLength?: number }) {
   const [open, setOpen] = useState(false)
   const [current, setCurrent] = useState("")
   const [password, setPassword] = useState("")
@@ -34,6 +34,22 @@ export default function ChangePassword() {
 
     if (password !== confirm) {
       setMessage("New passwords do not match.")
+      return
+    }
+
+    if (password.length < minLength) {
+      setMessage(`Use at least ${minLength} characters.`)
+      return
+    }
+
+    if (password !== password.trim() ||
+        new TextEncoder().encode(password).length > 72) {
+      setMessage("Invalid password length or surrounding spaces.")
+      return
+    }
+
+    if (password === current) {
+      setMessage("New password must differ from current password.")
       return
     }
 
@@ -145,7 +161,7 @@ export default function ChangePassword() {
                     value={password}
                     onChange={e => setPassword(e.target.value)}
                     autoComplete="new-password"
-                    minLength={8}
+                    minLength={minLength}
                     required
                   />
                 </label>

@@ -1276,13 +1276,13 @@ export async function POST(
     }
 
     if (
-      newPassword.length < 8 ||
+      newPassword.length < (user.role === "ADMIN" ? 12 : 8) ||
       newPassword !== newPassword.trim() ||
       Buffer.byteLength(newPassword, "utf8") > 72 ||
       ["driver123", "student123", "admin123"].includes(newPassword)
     ) {
       return NextResponse.json(
-        { detail: "Choose a secure new password of at least 8 characters." },
+        { detail: `Choose a secure new password of at least ${user.role === "ADMIN" ? 12 : 8} characters.` },
         { status: 400 }
       )
     }
