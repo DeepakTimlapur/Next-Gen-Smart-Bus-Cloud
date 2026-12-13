@@ -89,6 +89,27 @@ export default function AdminDashboard({
 
   // Search states
   const [studentSearch, setStudentSearch] = useState("")
+  const [studentYearFilter, setStudentYearFilter] = useState("ALL")
+
+  const studentYearOptions = [
+    { value: "ALL", label: "All Students" },
+    { value: "1st Year", label: "1st Year" },
+    { value: "2nd Year", label: "2nd Year" },
+    { value: "3rd Year", label: "3rd Year" },
+    { value: "4th Year", label: "4th Year" },
+    { value: "UNASSIGNED", label: "Unassigned" },
+  ]
+
+  const normalizeStudentYear = (value?: string | null) => {
+    const year = String(value || "").trim().toLowerCase()
+
+    if (/^(1|1st|first)(\s*year)?$/.test(year)) return "1st Year"
+    if (/^(2|2nd|second)(\s*year)?$/.test(year)) return "2nd Year"
+    if (/^(3|3rd|third)(\s*year)?$/.test(year)) return "3rd Year"
+    if (/^(4|4th|fourth)(\s*year)?$/.test(year)) return "4th Year"
+
+    return "UNASSIGNED"
+  }
   const [driverSearch, setDriverSearch] = useState("")
   const [busSearch, setBusSearch] = useState("")
   const [feeSearch, setFeeSearch] = useState("")
@@ -212,8 +233,16 @@ export default function AdminDashboard({
     setStudentFormEmail("")
     setStudentFormPhone("+91 9")
     setStudentFormDept("Computer Science")
-    setStudentFormYear("1st Year")
-    setStudentFormSemester("1")
+    const selectedYear =
+      studentYearFilter === "ALL" ||
+      studentYearFilter === "UNASSIGNED"
+        ? "1st Year"
+        : studentYearFilter
+
+    setStudentFormYear(selectedYear)
+    setStudentFormSemester(
+      String((Number(selectedYear.charAt(0)) - 1) * 2 + 1)
+    )
     setStudentFormBus(managedBuses[0]?.bus_id || "BUS-01")
     setStudentFormFeeTotal("16000")
     setStudentFormFeePaid("0")
@@ -229,7 +258,11 @@ export default function AdminDashboard({
     setStudentFormEmail(st.email || "")
     setStudentFormPhone(st.phone || "")
     setStudentFormDept(st.department || "Computer Science")
-    setStudentFormYear(st.year || "1st Year")
+    const existingYear = normalizeStudentYear(st.year)
+    setStudentFormYear(
+      existingYear === "UNASSIGNED" ? "" : existingYear
+    )
+    setStudentFormSemester(String(st.semester || ""))
     setStudentFormBus(st.assigned_bus || "BUS-01")
     setStudentFormFeeTotal(String(st.fee_total || 35000))
     setStudentFormFeePaid(String(st.fee_paid || 0))
@@ -240,6 +273,11 @@ export default function AdminDashboard({
   const handleSaveStudent = async () => {
     if (!studentFormId.trim() || !studentFormName.trim() || !studentFormEmail.trim()) {
       alert("Student ID, Name, and Email are required.")
+      return
+    }
+
+    if (normalizeStudentYear(studentFormYear) === "UNASSIGNED") {
+      alert("Please select the student's academic year.")
       return
     }
 
@@ -512,15 +550,34 @@ export default function AdminDashboard({
   // Filtered lists
   const filteredStudents = useMemo(() => {
     const q = studentSearch.toLowerCase().trim()
-    if (!q) return managedStudents
-    return managedStudents.filter(
-      (s) =>
-        s.student_id.toLowerCase().includes(q) ||
-        s.name.toLowerCase().includes(q) ||
-        (s.email && s.email.toLowerCase().includes(q)) ||
-        (s.assigned_bus && s.assigned_bus.toLowerCase().includes(q))
-    )
-  }, [managedStudents, studentSearch])
+
+    return managedStudents.filter((s) => {
+      const year = normalizeStudentYear(s.year)
+
+      const matchesYear =
+        studentYearFilter === "ALL" ||
+        year === studentYearFilter
+
+      const matchesSearch =
+        !q ||
+        String(s.student_id || "").toLowerCase().includes(q) ||
+        String(s.name || "").toLowerCase().includes(q) ||
+        String(s.email || "").toLowerCase().includes(q) ||
+        String(s.assigned_bus || "").toLowerCase().includes(q) ||
+        String(s.department || "").toLowerCase().includes(q)
+
+      return matchesYear && matchesSearch
+    })
+  }, [managedStudents, studentSearch, studentYearFilter])
+
+  const studentYearCounts = managedStudents.reduce<Record<string, number>>(
+    (counts, student) => {
+      const year = normalizeStudentYear(student.year)
+      counts[year] = (counts[year] || 0) + 1
+      return counts
+    },
+    {}
+  )
 
   const filteredDrivers = useMemo(() => {
     const q = driverSearch.toLowerCase().trim()
@@ -1216,7 +1273,55 @@ export default function AdminDashboard({
           )}
 
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
+                      {/* Year-wise Student Management */}
+          <div className="mb-5 space-y-3">
+            <div className="flex items-center justify-between">
+              <h4 className="text-sm font-bold text-white">
+                Academic Year
+              </h4>
+              <span className="text-xs text-zinc-400">
+                {filteredStudents.length} of {managedStudents.length} students
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-2">
+              {studentYearOptions.map((option) => (
+                <button
+                  key={option.value}
+                  type="button"
+                  aria-pressed={studentYearFilter === option.value}
+                  onClick={() => setStudentYearFilter(option.value)}
+                  className={`rounded-xl border p-3 text-left transition ${
+                    studentYearFilter === option.value
+                      ? "border-emerald-500 bg-emerald-500/10"
+                      : "border-zinc-800 bg-zinc-950/50 hover:border-zinc-600"
+                  }`}
+                >
+                  <span className="block text-xs font-semibold text-zinc-400">
+                    {option.label}
+                  </span>
+
+                  <span className={`block mt-1 text-xl font-bold ${
+                    studentYearFilter === option.value
+                      ? "text-emerald-400"
+                      : "text-white"
+                  }`}>
+                    {option.value === "ALL"
+                      ? managedStudents.length
+                      : studentYearCounts[option.value] || 0}
+                  </span>
+                </button>
+              ))}
+            </div>
+
+            {filteredStudents.length === 0 && (
+              <div className="rounded-xl border border-zinc-800 p-4 text-center text-sm text-zinc-400">
+                No students found for the selected academic year and search.
+              </div>
+            )}
+          </div>
+
+<table className="w-full text-left text-sm">
               <thead className="text-xs text-zinc-400 uppercase tracking-wider border-b border-zinc-800 bg-zinc-950/50">
                 <tr>
                   <th className="py-3 px-4">Student ID</th>
@@ -1232,7 +1337,16 @@ export default function AdminDashboard({
                 {filteredStudents.map((st) => (
                   <tr key={st.student_id} className="hover:bg-zinc-800/30 transition">
                     <td className="py-3 px-4 font-mono font-semibold text-white">{st.student_id}</td>
-                    <td className="py-3 px-4">{st.name}</td>
+                    <td className="py-3 px-4">
+                      <div className="font-medium text-white">
+                        {st.name}
+                      </div>
+                      <div className="mt-1 text-xs text-emerald-400">
+                        {normalizeStudentYear(st.year) === "UNASSIGNED"
+                          ? "Year not assigned"
+                          : normalizeStudentYear(st.year)}
+                      </div>
+                    </td>
                     <td className="py-3 px-4 text-xs">
                       <div>{st.email}</div>
                       <div className="text-zinc-500">{st.phone}</div>
@@ -1694,6 +1808,7 @@ export default function AdminDashboard({
                     onChange={(e) => setStudentFormYear(e.target.value)}
                     className="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-white focus:outline-none focus:border-emerald-500"
                   >
+                    <option value="" disabled>Select academic year</option>
                     <option value="1st Year">1st Year</option>
                     <option value="2nd Year">2nd Year</option>
                     <option value="3rd Year">3rd Year</option>
