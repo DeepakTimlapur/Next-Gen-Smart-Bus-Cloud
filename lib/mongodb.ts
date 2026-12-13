@@ -809,6 +809,9 @@ export async function withMongoTransaction<T>(
   const uri = process.env.MONGODB_URI?.trim()
 
   if (!uri) {
+    if (process.env.NODE_ENV === "production") {
+      throw new Error("MONGODB_URI is required in production")
+    }
     await ensureLocalFallbackInitialized()
     const result = await fallbackAction(memoryFallback)
     memoryFallback.saveToDisk()
@@ -841,6 +844,9 @@ export async function withMongo<T>(
 ): Promise<T> {
   const uri = process.env.MONGODB_URI?.trim()
   if (!uri) {
+    if (process.env.NODE_ENV === "production") {
+      throw new Error("MONGODB_URI is required in production")
+    }
     await ensureLocalFallbackInitialized()
     const result = await fallbackAction(memoryFallback)
     memoryFallback.saveToDisk()

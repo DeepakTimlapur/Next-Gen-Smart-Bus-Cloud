@@ -173,12 +173,29 @@ export function verifyJwtToken(token: string): Record<string, any> | null {
       .replace(/\+/g, "-")
       .replace(/\//g, "_")
 
-    if (signatureB64 !== expectedSignature) return null
+    const actualSignature = Buffer.from(signatureB64, "utf8")
+    const validSignature = Buffer.from(expectedSignature, "utf8")
+
+    if (
+      actualSignature.length !== validSignature.length ||
+      !crypto.timingSafeEqual(actualSignature, validSignature)
+    ) return null
+
+    const header = JSON.parse(
+      Buffer.from(headerB64, "base64").toString("utf8")
+    )
+
+    if (header.alg !== "HS256" || header.typ !== "JWT") {
+      return null
+    }
 
     const payloadJson = Buffer.from(payloadB64, "base64").toString("utf8")
     const payload = JSON.parse(payloadJson)
 
-    if (payload.exp && Math.floor(Date.now() / 1000) > payload.exp) {
+    if (
+      !Number.isFinite(payload.exp) ||
+      Math.floor(Date.now() / 1000) >= payload.exp
+    ) {
       return null // Expired
     }
 
@@ -4545,7 +4562,13 @@ export class MongoDatabaseService {
     }
 
     const computedHash = hashDeviceApiKey(rawApiKey)
-    if (device.api_key_hash !== computedHash && device.api_key_hash !== rawApiKey) {
+    if (
+      !/^[a-f0-9]{64}$/.test(device.api_key_hash) ||
+      !crypto.timingSafeEqual(
+        Buffer.from(device.api_key_hash, "hex"),
+        Buffer.from(computedHash, "hex")
+      )
+    ) {
       return { success: false, error: "Invalid device authentication credentials.", status_code: 401 }
     }
 

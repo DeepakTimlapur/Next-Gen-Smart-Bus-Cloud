@@ -416,15 +416,76 @@ export async function GET(
     })
   }
 
+  // SMARTBUS_CLOUD_READ_SECURITY_V1
+  const isDeviceConfig =
+    pathStr === "smart-bus/iot/device/config" ||
+    pathStr === "iot/device/config"
+
+  if (!isDeviceConfig) {
+    const readUser = await getAuthUser(authHeader)
+
+    if (!readUser) {
+      return NextResponse.json(
+        { detail: "Authentication required" },
+        { status: 401 }
+      )
+    }
+
+    const adminOnlyRead =
+      /^(smart-bus\/)?iot\/devices(?:\/|$)/.test(pathStr) ||
+      /^(smart-bus\/)?trips(?:\/|$)/.test(pathStr) ||
+      /^(smart-bus\/)?passengers\/state$/.test(pathStr)
+
+    if (adminOnlyRead && readUser.role !== "ADMIN") {
+      return NextResponse.json(
+        { detail: "Admin access required" },
+        { status: 403 }
+      )
+    }
+
+    if (pathStr === "smart-bus/passengers") {
+      const requestedBus =
+        req.nextUrl.searchParams.get("bus_id") || "BUS-01"
+
+      if (
+        readUser.role !== "ADMIN" &&
+        (
+          readUser.role !== "DRIVER" ||
+          readUser.assigned_bus !== requestedBus
+        )
+      ) {
+        return NextResponse.json(
+          { detail: "Bus access denied" },
+          { status: 403 }
+        )
+      }
+    }
+
+    if (
+      readUser.role === "STUDENT" &&
+      pathStr.startsWith("faces/status/")
+    ) {
+      const ownId = readUser.student_id || readUser.username
+
+      if (pathStr !== `faces/status/${ownId}`) {
+        return NextResponse.json(
+          { detail: "Student access denied" },
+          { status: 403 }
+        )
+      }
+    }
+  }
+
   // 3. Unified Dashboard Data (Role-aware: ADMIN, DRIVER, STUDENT)
   if (pathStr === "dashboard") {
     const user = await getAuthUser(authHeader)
-    const effectiveUser: AuthUser = user || {
-      username: "admin",
-      name: "Transit Administrator",
-      email: "admin@smartbus.transit.org",
-      role: "ADMIN",
+    if (!user) {
+      return NextResponse.json(
+        { detail: "Authentication required" },
+        { status: 401 }
+      )
     }
+    const effectiveUser: AuthUser = user
 
     const dashData = await serverDb.getDashboardData(effectiveUser)
     return NextResponse.json(dashData)
@@ -433,12 +494,13 @@ export async function GET(
   // 4. Smart Bus Fleet Overview
   if (pathStr === "smart-bus/overview") {
     const user = await getAuthUser(authHeader)
-    const effectiveUser: AuthUser = user || {
-      username: "admin",
-      name: "Transit Administrator",
-      email: "admin@smartbus.transit.org",
-      role: "ADMIN",
+    if (!user) {
+      return NextResponse.json(
+        { detail: "Authentication required" },
+        { status: 401 }
+      )
     }
+    const effectiveUser: AuthUser = user
     const dashData = await serverDb.getDashboardData(effectiveUser)
     const buses = await serverDb.getBuses()
     const students = await serverDb.getStudents()
@@ -896,8 +958,8 @@ export async function GET(
 
   // 23. IoT: Device Remote Configuration (edge daemons pull this on boot / periodically)
   if (pathStr === "smart-bus/iot/device/config" || pathStr === "iot/device/config") {
-    const device_id = (req.headers.get("x-device-id") || req.nextUrl.searchParams.get("device_id") || "").trim()
-    const apiKey = (req.headers.get("x-api-key") || req.nextUrl.searchParams.get("api_key") || "").trim()
+    const device_id = (req.headers.get("x-device-id") || "").trim()
+    const apiKey = (req.headers.get("x-api-key") || "").trim()
 
     const auth = await serverDb.authenticateIotDevice(device_id, apiKey)
     if (!auth.success) {
@@ -2404,10 +2466,10 @@ return NextResponse.json({ detail: "Failed to process face images." }, { status:
       }
       targetDevId = auth.device!.device_id
     } else {
-      const user = await getAuthUser(authHeader)
-      if (!user || (user.role !== "ADMIN" && user.role !== "DRIVER")) {
-        return NextResponse.json({ detail: "Unauthorized heartbeat invocation." }, { status: 401 })
-      }
+      return NextResponse.json(
+        { detail: "Device credentials required" },
+        { status: 401 }
+      )
     }
 
     if (!targetDevId) {
