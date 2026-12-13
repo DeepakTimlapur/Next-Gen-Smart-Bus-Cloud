@@ -2084,6 +2084,25 @@ export class MongoDatabaseService {
 
   // Dashboard Aggregation
   async getDashboardData(user: AuthUser) {
+    const safeStudent = (s: StudentDoc) => ({
+      student_id: s.student_id,
+      name: s.name,
+      email: s.email,
+      phone: s.phone,
+      department: s.department,
+      year: s.year,
+      semester: s.semester,
+      bus_id: s.bus_id,
+      pickup_location: s.pickup_location,
+      is_boarded: s.is_boarded,
+      fee_total: s.fee_total,
+      fee_paid: s.fee_paid,
+      fee_pending: s.fee_pending,
+      fee_status: s.fee_status,
+      fee_valid_until: s.fee_valid_until,
+      face_registered: Boolean(s.face_registered),
+      face_enrollment_status: s.face_enrollment_status,
+    })
     const buses = await this.getBuses()
     const students = await this.getStudents()
     const attendance = await this.getAttendance()
@@ -2099,7 +2118,7 @@ export class MongoDatabaseService {
 
       return {
         role: "STUDENT",
-        student: myStudent || {
+        student: myStudent ? safeStudent(myStudent) : {
           student_id: user.student_id || user.username,
           name: user.name,
           email: user.email,
@@ -2109,11 +2128,11 @@ export class MongoDatabaseService {
         assigned_bus: myBus || null,
         driver: myDriver || { name: myBus?.driver_name || "Unassigned", phone: "+91 98888 11111" },
         fee: myFee || {
-          fee_total: 35000,
-          fee_paid: 35000,
+          fee_total: 0,
+          fee_paid: 0,
           fee_pending: 0,
-          fee_status: "PAID",
-          valid_until: "2027-05-31",
+          fee_status: "PENDING",
+          valid_until: "",
         },
         live_location: myBus
           ? {
@@ -2131,8 +2150,8 @@ export class MongoDatabaseService {
     }
 
     if (user.role === "DRIVER") {
-      const assignedBusId = user.assigned_bus || "BUS-01"
-      const myBus = buses.find((b) => b.bus_id === assignedBusId) || buses[0]
+      const assignedBusId = user.assigned_bus || ""
+      const myBus = buses.find((b) => b.bus_id === assignedBusId)
       const busAttendance = attendance.filter((a) => a.bus_id === myBus?.bus_id)
       const busStudents = students.filter((s) => s.bus_id === myBus?.bus_id)
 
@@ -2157,7 +2176,7 @@ export class MongoDatabaseService {
           city: myBus?.city,
           last_updated: myBus?.last_gps_time,
         },
-        assigned_students: busStudents,
+        assigned_students: busStudents.map(safeStudent),
         recent_attendance: busAttendance.slice(0, 15),
       }
     }

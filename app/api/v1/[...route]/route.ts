@@ -502,7 +502,12 @@ export async function GET(
     }
     const effectiveUser: AuthUser = user
     const dashData = await serverDb.getDashboardData(effectiveUser)
-    const buses = await serverDb.getBuses()
+    const fleetUser = await getAuthUser(authHeader)
+    const buses = (await serverDb.getBuses()).filter(
+      b => fleetUser?.role === "ADMIN" ||
+        (!!fleetUser?.assigned_bus &&
+         b.bus_id === fleetUser.assigned_bus)
+    )
     const students = await serverDb.getStudents()
     const attendance = await serverDb.getAttendance()
 
@@ -514,8 +519,8 @@ export async function GET(
       exited_events: attendance.filter((a) => a.event_type === "EXITED" || a.status === "EXITED").length,
       emergency_events: 0,
       total_routes: buses.length,
-      on_time_rate: "98.4%",
-      total_collected: "\u20B955,000",
+      on_time_rate: "N/A",
+      total_collected: fleetUser?.role === "ADMIN" ? String((await serverDb.getFees()).reduce((sum, f) => sum + (f.fee_paid || 0), 0)) : "N/A",
       live_buses: buses.map((b) => ({
         bus_id: b.bus_id,
         bus_name: b.bus_name,
@@ -536,7 +541,12 @@ export async function GET(
 
   // 5. Buses List
   if (pathStr === "smart-bus/buses" || pathStr === "buses" || pathStr === "smart-bus/management/buses") {
-    const buses = await serverDb.getBuses()
+    const fleetUser = await getAuthUser(authHeader)
+    const buses = (await serverDb.getBuses()).filter(
+      b => fleetUser?.role === "ADMIN" ||
+        (!!fleetUser?.assigned_bus &&
+         b.bus_id === fleetUser.assigned_bus)
+    )
     const formatted = buses.map((b) => ({
       bus_id: b.bus_id,
       bus_name: b.bus_name || `${b.bus_id} (${b.route})`,
@@ -571,12 +581,30 @@ export async function GET(
   // 6. Single Bus Details
   if (routeParts[0] === "smart-bus" && routeParts[1] === "buses" && routeParts.length === 3) {
     const bus_id = routeParts[2]
+    const locationUser = await getAuthUser(authHeader)
+    if (!locationUser ||
+        (locationUser.role !== "ADMIN" &&
+         locationUser.assigned_bus !== bus_id)) {
+      return NextResponse.json(
+        { detail: "Bus access denied" },
+        { status: 403 }
+      )
+    }
     const bus = await serverDb.getBusById(bus_id)
     if (!bus) return NextResponse.json({ detail: "Bus not found" }, { status: 404 })
     return NextResponse.json(bus)
   }
   if (routeParts[0] === "buses" && routeParts.length === 2 && routeParts[1] !== "location") {
     const bus_id = routeParts[1]
+    const locationUser = await getAuthUser(authHeader)
+    if (!locationUser ||
+        (locationUser.role !== "ADMIN" &&
+         locationUser.assigned_bus !== bus_id)) {
+      return NextResponse.json(
+        { detail: "Bus access denied" },
+        { status: 403 }
+      )
+    }
     const bus = await serverDb.getBusById(bus_id)
     if (!bus) return NextResponse.json({ detail: "Bus not found" }, { status: 404 })
     return NextResponse.json(bus)
@@ -588,6 +616,15 @@ export async function GET(
     (routeParts[0] === "buses" && routeParts[2] === "location")
   ) {
     const bus_id = routeParts[0] === "smart-bus" ? routeParts[2] : routeParts[1]
+    const locationUser = await getAuthUser(authHeader)
+    if (!locationUser ||
+        (locationUser.role !== "ADMIN" &&
+         locationUser.assigned_bus !== bus_id)) {
+      return NextResponse.json(
+        { detail: "Bus access denied" },
+        { status: 403 }
+      )
+    }
     const bus = await serverDb.getBusById(bus_id)
     if (!bus) return NextResponse.json({ detail: "Bus not found" }, { status: 404 })
     return NextResponse.json({
@@ -663,7 +700,7 @@ export async function GET(
       return NextResponse.json({ detail: "You are not authorized to access this section." }, { status: 403 })
     }
     const students = await serverDb.getStudents()
-    const formatted = students.map((s) => ({
+    const formatted = students.filter(s => user.role === "ADMIN" || (user.role === "DRIVER" && !!user.assigned_bus && s.bus_id === user.assigned_bus)).map((s) => ({
       student_id: s.student_id,
       name: s.name,
       email: s.email,
@@ -704,7 +741,7 @@ export async function GET(
       return NextResponse.json({ detail: "You are not authorized to access this section." }, { status: 403 })
     }
     const drivers = await serverDb.getDrivers()
-    const formatted = drivers.map((d) => ({
+    const formatted = drivers.filter(d => user.role === "ADMIN" || d.username === user.username).map((d) => ({
       username: d.username,
       name: d.name,
       full_name: d.name,
@@ -840,7 +877,7 @@ export async function GET(
     const busId = req.nextUrl.searchParams.get("bus_id") || "BUS-01"
     const students = await serverDb.getStudents()
     const boardedStudents = students.filter((s) => s.bus_id === busId && s.is_boarded)
-    return NextResponse.json({ bus_id: busId, passengers: boardedStudents, count: boardedStudents.length })
+    return NextResponse.json({ bus_id: busId, passengers: boardedStudents.map(s => ({ student_id: s.student_id, name: s.name, bus_id: s.bus_id, is_boarded: s.is_boarded, fee_status: s.fee_status })), count: boardedStudents.length })
   }
 
   // 15. Face Recognition: Student Face Status
@@ -895,7 +932,7 @@ export async function GET(
   // 18. IoT: List Hardware Devices
   if (pathStr === "smart-bus/iot/devices" || pathStr === "iot/devices") {
     const devices = await serverDb.getIotDevices()
-    return NextResponse.json({ devices, count: devices.length })
+    return NextResponse.json({ devices: devices.map(({ api_key_hash, ...safe }) => safe), count: devices.length })
   }
 
   // 19. IoT: Get Single Hardware Device
@@ -908,7 +945,8 @@ export async function GET(
     if (!device) {
       return NextResponse.json({ detail: `Device ${deviceId} not found.` }, { status: 404 })
     }
-    return NextResponse.json(device)
+    const { api_key_hash, ...safeDevice } = device
+    return NextResponse.json(safeDevice)
   }
 
   // 20. Trip Lifecycle: Trip Statistics (entries, exits, currently on board, occupancy)
@@ -2041,6 +2079,14 @@ return NextResponse.json({ detail: "Failed to process face images." }, { status:
     }
 
     const bus_id = (body.bus_id || user.assigned_bus || "BUS-01").trim()
+    if (user.role === "DRIVER" &&
+        (!user.assigned_bus || user.assigned_bus !== bus_id)) {
+      return NextResponse.json(
+        { detail: "Bus access denied" },
+        { status: 403 }
+      )
+    }
+
     const stop = (body.stop || "Campus Terminal").trim()
     const faces = Array.isArray(body.faces) ? body.faces : []
 
@@ -2224,7 +2270,15 @@ return NextResponse.json({ detail: "Failed to process face images." }, { status:
     }
     const urlBusId = routeParts[3] === "start" ? routeParts[2] : routeParts[2] === "start" ? routeParts[1] : undefined
     const bus_id = (body.bus_id || urlBusId || user.assigned_bus || "BUS-01").trim()
-    const bus = await serverDb.startBus(bus_id)
+
+    if (user.role === "DRIVER" &&
+        (!user.assigned_bus || user.assigned_bus !== bus_id)) {
+      return NextResponse.json(
+        { detail: "Bus access denied" },
+        { status: 403 }
+      )
+    }
+const bus = await serverDb.startBus(bus_id)
     return NextResponse.json({
       success: true,
       message: `Bus ${bus_id} transit service started. GPS tracking active.`,
@@ -2249,7 +2303,15 @@ return NextResponse.json({ detail: "Failed to process face images." }, { status:
     }
     const urlBusId = routeParts[3] === "stop" ? routeParts[2] : routeParts[2] === "stop" ? routeParts[1] : undefined
     const bus_id = (body.bus_id || urlBusId || user.assigned_bus || "BUS-01").trim()
-    const bus = await serverDb.stopBus(bus_id)
+
+    if (user.role === "DRIVER" &&
+        (!user.assigned_bus || user.assigned_bus !== bus_id)) {
+      return NextResponse.json(
+        { detail: "Bus access denied" },
+        { status: 403 }
+      )
+    }
+const bus = await serverDb.stopBus(bus_id)
     return NextResponse.json({
       success: true,
       message: `Bus ${bus_id} transit service stopped. GPS tracking deactivated.`,
@@ -2272,6 +2334,17 @@ return NextResponse.json({ detail: "Failed to process face images." }, { status:
 
     const user = await getAuthUser(authHeader)
     if (user && (user.role === "DRIVER" || user.role === "ADMIN")) {
+      if (user.role === "DRIVER" &&
+          (!targetBusId || !user.assigned_bus ||
+           targetBusId !== user.assigned_bus)) {
+        return {
+          authorized: false,
+          identity: user.username,
+          isDevice: false,
+          status: 403,
+          error: "Bus access denied"
+        }
+      }
       return { authorized: true, identity: user.username, isDevice: false, user, status: 200 }
     }
 
