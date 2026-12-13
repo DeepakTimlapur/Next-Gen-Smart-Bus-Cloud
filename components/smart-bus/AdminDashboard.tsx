@@ -673,9 +673,9 @@ export default function AdminDashboard({
             <CreditCard className="h-4 w-4 text-emerald-400" />
           </div>
           <div className="text-2xl font-bold font-mono text-emerald-400 mt-2">
-            â‚¹{totalCollected.toLocaleString("en-IN")}
+            ₹{totalCollected.toLocaleString("en-IN")}
           </div>
-          <span className="text-[11px] text-zinc-500 block mt-0.5">â‚¹{totalPending.toLocaleString("en-IN")} Dues Pending</span>
+          <span className="text-[11px] text-zinc-500 block mt-0.5">₹{totalPending.toLocaleString("en-IN")} Dues Pending</span>
         </div>
       </div>
 
@@ -1514,9 +1514,9 @@ export default function AdminDashboard({
                     <td className="py-3 px-4 font-mono font-semibold text-white">{f.student_id}</td>
                     <td className="py-3 px-4">{f.student_name || f.student_id}</td>
                     <td className="py-3 px-4 text-xs font-mono">{f.academic_year}</td>
-                    <td className="py-3 px-4 font-mono">â‚¹{(f.total_fee ?? 0).toLocaleString()}</td>
-                    <td className="py-3 px-4 font-mono text-emerald-400 font-semibold">â‚¹{(f.paid_amount ?? 0).toLocaleString()}</td>
-                    <td className="py-3 px-4 font-mono text-rose-400">â‚¹{(f.pending_amount ?? 0).toLocaleString()}</td>
+                    <td className="py-3 px-4 font-mono">₹{(f.total_fee ?? 0).toLocaleString()}</td>
+                    <td className="py-3 px-4 font-mono text-emerald-400 font-semibold">₹{(f.paid_amount ?? 0).toLocaleString()}</td>
+                    <td className="py-3 px-4 font-mono text-rose-400">₹{(f.pending_amount ?? 0).toLocaleString()}</td>
                     <td className="py-3 px-4">
                       <span
                         className={`px-2.5 py-0.5 rounded-full text-xs font-semibold ${
@@ -2053,7 +2053,7 @@ export default function AdminDashboard({
 
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="block text-zinc-300 font-semibold mb-1">Total Fee (â‚¹)</label>
+                  <label className="block text-zinc-300 font-semibold mb-1">Total Fee (₹)</label>
                   <input
                     type="number"
                     value={feeFormTotal}
@@ -2062,7 +2062,7 @@ export default function AdminDashboard({
                   />
                 </div>
                 <div>
-                  <label className="block text-zinc-300 font-semibold mb-1">Paid Amount (â‚¹)</label>
+                  <label className="block text-zinc-300 font-semibold mb-1">Paid Amount (₹)</label>
                   <input
                     type="number"
                     value={feeFormPaid}
