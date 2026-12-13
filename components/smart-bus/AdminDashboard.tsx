@@ -54,6 +54,7 @@ import {
   resetStudentPassword,
   resetDriverPassword,
 } from "@/lib/api"
+import AdminAnalytics from "./AdminAnalytics"
 import AdminFaceManagement from "./AdminFaceManagement"
 import LiveMap, { type BusMapMarker } from "./LiveMap"
 import { calculateDistanceMeters, formatDistance } from "@/lib/distance"
@@ -82,7 +83,7 @@ export default function AdminDashboard({
   onRefreshAll,
 }: AdminDashboardProps) {
   const [activeTab, setActiveTab] = useState<
-    "overview" | "students" | "drivers" | "buses" | "fees" | "attendance" | "face-biometrics"
+    "overview" | "students" | "drivers" | "buses" | "fees" | "attendance" | "face-biometrics" | "analytics"
   >("overview")
 
   const [refreshing, setRefreshing] = useState(false)
@@ -741,6 +742,7 @@ export default function AdminDashboard({
         <div className="flex items-center gap-1.5 overflow-x-auto">
           {[
             { id: "overview", label: "Fleet & Live Map" },
+            { id: "analytics", label: "Analytics" },
             { id: "students", label: `Students (${managedStudents.length})` },
             { id: "drivers", label: `Drivers (${managedDrivers.length})` },
             { id: "buses", label: `Buses (${managedBuses.length})` },
@@ -771,6 +773,15 @@ export default function AdminDashboard({
           Refresh
         </button>
       </div>
+
+      {/* ANALYTICS DASHBOARD */}
+      {activeTab === "analytics" && (
+        <AdminAnalytics
+          students={managedStudents}
+          buses={managedBuses}
+          attendance={attendance}
+        />
+      )}
 
       {/* TAB 1: FLEET OVERVIEW & LIVE MAP */}
       {activeTab === "overview" && (
