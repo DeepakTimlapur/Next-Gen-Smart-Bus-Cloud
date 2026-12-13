@@ -1634,7 +1634,7 @@ export default function AdminDashboard({
               {editingStudent ? "Edit Student Details" : "Enroll New Student"}
             </h3>
             <p className="text-xs text-zinc-400 mb-4">
-              {!editingStudent && "SMTP service will automatically dispatch access credentials to the student's email."}
+              {!editingStudent && "Email service will automatically dispatch access credentials to the student's email."}
             </p>
 
             <div className="space-y-3 text-xs">
@@ -1661,7 +1661,7 @@ export default function AdminDashboard({
               </div>
 
               <div>
-                <label className="block text-zinc-300 font-semibold mb-1">Email (for SMTP Credential Dispatch)</label>
+                <label className="block text-zinc-300 font-semibold mb-1">Email (for Credential Dispatch)</label>
                 <input
                   type="email"
                   value={studentFormEmail}

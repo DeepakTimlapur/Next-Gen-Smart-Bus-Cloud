@@ -2487,7 +2487,7 @@ export class MongoDatabaseService {
       temporaryPassword: tempPass,
       email_dispatch: {
         sent: emailRes.sent,
-        note: emailRes.error || (emailRes.sent ? "Credentials dispatched via SMTP" : undefined),
+        note: emailRes.error || (emailRes.sent ? "Credentials accepted by email provider" : undefined),
       },
     }
   }
