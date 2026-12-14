@@ -1,4 +1,4 @@
-﻿"use client"
+"use client"
 import { useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
 import Link from "next/link"
@@ -16,7 +16,6 @@ import {
 import {
   getCurrentUser,
   getStoredToken,
-  getStoredUser,
   getOverview,
   getBuses,
   getAttendance,
@@ -105,10 +104,10 @@ export default function AdminDashboardPage() {
 
     async function checkAdminAuth() {
       setUnauthorizedRole(null)
+      setCurrentUser(null)
+      setLoading(true)
 
-      // 1. Fast path: check localStorage first
       const token = getStoredToken()
-      const storedUser = getStoredUser()
 
       if (!token) {
         clearAuthSession()
@@ -116,61 +115,59 @@ export default function AdminDashboardPage() {
         return
       }
 
-      // If stored role is not ADMIN, block immediately
-      if (storedUser && storedUser.role !== "ADMIN") {
-        setUnauthorizedRole(storedUser.role)
-        setCurrentUser(storedUser)
-        setLoading(false)
-        return
-      }
+      let timeoutId: ReturnType<typeof setTimeout> | undefined
 
-      // If stored role is ADMIN, render immediately and fetch data
-      if (storedUser && storedUser.role === "ADMIN") {
-        setCurrentUser(storedUser)
-        setLoading(false)
-        loadAdminData()
-      }
-
-      // 2. Validate/refresh session with server (with timeout race to never hang)
       try {
-        const timeoutPromise = new Promise<never>((_, reject) =>
-          setTimeout(() => reject(new Error("Auth request timeout")), 4000)
-        )
-        const user = await Promise.race([getCurrentUser(), timeoutPromise])
+        const timeoutPromise = new Promise<never>((_, reject) => {
+          timeoutId = setTimeout(
+            () => reject(new Error("Session verification timeout")),
+            60000
+          )
+        })
+
+        const user = await Promise.race([
+          getCurrentUser(),
+          timeoutPromise
+        ])
 
         if (!isMounted) return
 
-        if (!user || !user.role) {
+        if (getStoredToken() !== token) {
+          router.replace("/login")
+          return
+        }
+
+        if (!user || !["ADMIN", "DRIVER", "STUDENT"].includes(user.role)) {
           clearAuthSession()
           router.replace("/login?message=session_expired")
           return
         }
 
-        // Role-Based Access Control: Admin only
         if (user.role !== "ADMIN") {
           setUnauthorizedRole(user.role)
-          setCurrentUser(user)
-          setLoading(false)
+          setCurrentUser(null)
           return
         }
 
         setCurrentUser(user)
         await loadAdminData()
-      } catch (err) {
+
+      } catch {
         if (!isMounted) return
 
-        // If we already had a valid admin profile from localStorage, preserve access
-        if (storedUser && storedUser.role === "ADMIN") {
-          console.warn("[Admin Dashboard] Auth refresh slow or offline, using stored session:", err)
-          setCurrentUser(storedUser)
-          setLoading(false)
-          loadAdminData()
-          return
+        setCurrentUser(null)
+
+        if (getStoredToken() === token) {
+          clearAuthSession()
         }
 
-        clearAuthSession()
         router.replace("/login?message=session_expired")
+
       } finally {
+        if (timeoutId !== undefined) {
+          clearTimeout(timeoutId)
+        }
+
         if (isMounted) {
           setLoading(false)
         }
@@ -243,7 +240,7 @@ export default function AdminDashboardPage() {
     )
   }
 
-  if (!currentUser) return null
+  if (!currentUser || currentUser.role !== "ADMIN") return null
 
   return (
     <div className={`min-h-screen transition-colors duration-200 ${darkMode ? "bg-zinc-950 text-zinc-100" : "bg-slate-50 text-slate-900"}`}>

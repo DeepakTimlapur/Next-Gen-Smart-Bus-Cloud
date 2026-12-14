@@ -55,6 +55,18 @@ async function getAuthUser(authHeader: string | null): Promise<AuthUser | null> 
   const userDoc = await serverDb.findUserByUsername(payload.sub)
   if (!userDoc) return null
 
+  if (!["ADMIN", "DRIVER", "STUDENT"].includes(userDoc.role)) {
+    return null
+  }
+
+  const accountStatus = String(
+    (userDoc as { account_status?: string }).account_status || "ACTIVE"
+  ).trim().toUpperCase()
+
+  if (accountStatus !== "ACTIVE") {
+    return null
+  }
+
   return {
     username: userDoc.username,
     name: userDoc.name,
@@ -508,8 +520,26 @@ export async function GET(
         (!!fleetUser?.assigned_bus &&
          b.bus_id === fleetUser.assigned_bus)
     )
-    const students = await serverDb.getStudents()
-    const attendance = await serverDb.getAttendance()
+    const allStudents = await serverDb.getStudents()
+    const allAttendance = await serverDb.getAttendance()
+
+    const students = allStudents.filter(s =>
+      user.role === "ADMIN" ||
+      (user.role === "DRIVER" &&
+        !!user.assigned_bus &&
+        s.bus_id === user.assigned_bus) ||
+      (user.role === "STUDENT" &&
+        s.student_id === (user.student_id || user.username))
+    )
+
+    const attendance = allAttendance.filter(a =>
+      user.role === "ADMIN" ||
+      (user.role === "DRIVER" &&
+        !!user.assigned_bus &&
+        a.bus_id === user.assigned_bus) ||
+      (user.role === "STUDENT" &&
+        a.student_id === (user.student_id || user.username))
+    )
 
     return NextResponse.json({
       total_buses: buses.length,
@@ -894,6 +924,31 @@ export async function GET(
         ? (user.student_id || user.username)
         : (req.nextUrl.searchParams.get("student_id") || user.student_id || user.username))
 
+    if (
+      user.role === "STUDENT" &&
+      targetStudentId !== (user.student_id || user.username)
+    ) {
+      return NextResponse.json(
+        { detail: "Student access denied" },
+        { status: 403 }
+      )
+    }
+
+    if (user.role === "DRIVER") {
+      const targetStudent = await serverDb.getStudentById(targetStudentId)
+
+      if (
+        !targetStudent ||
+        !user.assigned_bus ||
+        targetStudent.bus_id !== user.assigned_bus
+      ) {
+        return NextResponse.json(
+          { detail: "Student access denied" },
+          { status: 403 }
+        )
+      }
+    }
+
     const status = await serverDb.getFaceStatus(targetStudentId)
     if (!status) {
       return NextResponse.json({ detail: "Student face record not found" }, { status: 404 })
@@ -1143,8 +1198,18 @@ export async function POST(
 
   // 1. Auth: Login
   if (pathStr === "auth/login") {
-    const username = (body.username || "").trim()
-    const password = (body.password || "").trim()
+    const username = typeof body.username === "string"
+      ? body.username.trim() : ""
+
+    const password = typeof body.password === "string"
+      ? body.password.trim() : ""
+
+    if (username.length > 100 || Buffer.byteLength(password, "utf8") > 72) {
+      return NextResponse.json(
+        { detail: "Invalid username or password" },
+        { status: 400 }
+      )
+    }
 
     if (!username || !password) {
       return NextResponse.json({ detail: "Username and password are required" }, { status: 400 })
@@ -1153,6 +1218,20 @@ export async function POST(
     const user = await serverDb.findUserByUsername(username)
     if (!user) {
       return NextResponse.json({ detail: "Invalid username or password" }, { status: 401 })
+    }
+
+    const accountStatus = String(
+      (user as { account_status?: string }).account_status || "ACTIVE"
+    ).trim().toUpperCase()
+
+    if (
+      accountStatus !== "ACTIVE" ||
+      !["ADMIN", "DRIVER", "STUDENT"].includes(user.role)
+    ) {
+      return NextResponse.json(
+        { detail: "Invalid username or password" },
+        { status: 401 }
+      )
     }
 
     const passwordMatches = await serverDb.verifyUserPassword(password, user.password_hash, user.username)
@@ -2646,8 +2725,8 @@ const bus = await serverDb.stopBus(bus_id)
 
   // 20. IoT: Heartbeat & Health Telemetry
   if (pathStr === "smart-bus/iot/heartbeat" || pathStr === "iot/heartbeat") {
-    const device_id = (body.device_id || req.headers.get("x-device-id") || "").trim()
-    const apiKey = (body.api_key || req.headers.get("x-api-key") || "").trim()
+    const device_id = (req.headers.get("x-device-id") || "").trim()
+    const apiKey = (req.headers.get("x-api-key") || "").trim()
 
     let targetDevId = device_id
     if (apiKey && device_id) {
@@ -2679,7 +2758,9 @@ const bus = await serverDb.stopBus(bus_id)
     return NextResponse.json({
       success: true,
       message: "Device heartbeat logged",
-      device: updated,
+      device: updated ? {
+        device_id: targetDevId,
+      } : null,
     })
   }
 

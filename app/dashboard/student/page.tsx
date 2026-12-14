@@ -17,7 +17,6 @@ import {
 import {
   getCurrentUser,
   getStoredToken,
-  getStoredUser,
   clearAuthSession,
   type CurrentUser,
 } from "@/lib/api"
@@ -35,10 +34,10 @@ export default function StudentDashboardPage() {
 
     async function checkStudentAuth() {
       setUnauthorizedRole(null)
+      setCurrentUser(null)
+      setLoading(true)
 
-      // 1. Fast path: check localStorage first
       const token = getStoredToken()
-      const storedUser = getStoredUser()
 
       if (!token) {
         clearAuthSession()
@@ -46,58 +45,59 @@ export default function StudentDashboardPage() {
         return
       }
 
-      // Drivers cannot access student pass dashboard
-      if (storedUser && storedUser.role === "DRIVER") {
-        setUnauthorizedRole(storedUser.role)
-        setCurrentUser(storedUser)
-        setLoading(false)
-        return
-      }
+      let timeoutId: ReturnType<typeof setTimeout> | undefined
 
-      // If stored role is STUDENT or ADMIN, render immediately
-      if (storedUser && (storedUser.role === "STUDENT" || storedUser.role === "ADMIN")) {
-        setCurrentUser(storedUser)
-        setLoading(false)
-      }
-
-      // 2. Validate/refresh session with server (with timeout race to never hang)
       try {
-        const timeoutPromise = new Promise<never>((_, reject) =>
-          setTimeout(() => reject(new Error("Auth request timeout")), 4000)
-        )
-        const user = await Promise.race([getCurrentUser(), timeoutPromise])
+        const timeoutPromise = new Promise<never>((_, reject) => {
+          timeoutId = setTimeout(
+            () => reject(new Error("Session verification timeout")),
+            60000
+          )
+        })
+
+        const user = await Promise.race([
+          getCurrentUser(),
+          timeoutPromise
+        ])
 
         if (!isMounted) return
 
-        if (!user || !user.role) {
+        if (getStoredToken() !== token) {
+          router.replace("/login")
+          return
+        }
+
+        if (!user || !["ADMIN", "DRIVER", "STUDENT"].includes(user.role)) {
           clearAuthSession()
           router.replace("/login?message=session_expired")
           return
         }
 
-        // Drivers cannot access student pass
-        if (user.role === "DRIVER") {
+        if (user.role !== "STUDENT") {
           setUnauthorizedRole(user.role)
-          setCurrentUser(user)
-          setLoading(false)
+          setCurrentUser(null)
           return
         }
 
         setCurrentUser(user)
-      } catch (err: any) {
+
+
+      } catch {
         if (!isMounted) return
 
-        // If we already have a valid student profile from localStorage, preserve access
-        if (storedUser && (storedUser.role === "STUDENT" || storedUser.role === "ADMIN")) {
-          console.warn("[Student Dashboard] Auth refresh slow or offline, using stored session:", err)
-          setCurrentUser(storedUser)
-          setLoading(false)
-          return
+        setCurrentUser(null)
+
+        if (getStoredToken() === token) {
+          clearAuthSession()
         }
 
-        clearAuthSession()
         router.replace("/login?message=session_expired")
+
       } finally {
+        if (timeoutId !== undefined) {
+          clearTimeout(timeoutId)
+        }
+
         if (isMounted) {
           setLoading(false)
         }
@@ -151,10 +151,10 @@ export default function StudentDashboardPage() {
 
           <div className="mt-6 space-y-2.5">
             <Link
-              href="/dashboard/driver"
+              href={unauthorizedRole === "ADMIN" ? "/dashboard/admin" : "/dashboard/driver"}
               className="w-full py-3 rounded-xl bg-amber-600 hover:bg-amber-500 text-white font-semibold text-sm transition flex items-center justify-center gap-2 shadow-lg"
             >
-              <span>Go to Driver Cockpit</span>
+              <span>Go to Your Dashboard</span>
               <ArrowRight className="h-4 w-4" />
             </Link>
 
@@ -170,7 +170,7 @@ export default function StudentDashboardPage() {
     )
   }
 
-  if (!currentUser) return null
+  if (!currentUser || currentUser.role !== "STUDENT") return null
 
   return (
     <div className={`min-h-screen transition-colors duration-200 ${darkMode ? "bg-zinc-950 text-zinc-100" : "bg-slate-50 text-slate-900"}`}>

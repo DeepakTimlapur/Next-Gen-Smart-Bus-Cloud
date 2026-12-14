@@ -17,7 +17,6 @@ import {
 import {
   getCurrentUser,
   getStoredToken,
-  getStoredUser,
   clearAuthSession,
   type CurrentUser,
 } from "@/lib/api"
@@ -46,10 +45,10 @@ function DriverDashboardContent() {
 
     async function checkDriverAuth() {
       setUnauthorizedRole(null)
+      setCurrentUser(null)
+      setLoading(true)
 
-      // 1. Fast path: check localStorage first
       const token = getStoredToken()
-      const storedUser = getStoredUser()
 
       if (!token) {
         clearAuthSession()
@@ -57,59 +56,59 @@ function DriverDashboardContent() {
         return
       }
 
-      // If stored role is STUDENT, block immediately
-      if (storedUser && storedUser.role === "STUDENT") {
-        setUnauthorizedRole(storedUser.role)
-        setCurrentUser(storedUser)
-        setLoading(false)
-        return
-      }
+      let timeoutId: ReturnType<typeof setTimeout> | undefined
 
-      // If stored role is DRIVER or ADMIN, render immediately without waiting
-      if (storedUser && (storedUser.role === "DRIVER" || storedUser.role === "ADMIN")) {
-        setCurrentUser(storedUser)
-        setLoading(false)
-      }
-
-      // 2. Validate/refresh session with server (with timeout race to never hang)
       try {
-        const timeoutPromise = new Promise<never>((_, reject) =>
-          setTimeout(() => reject(new Error("Auth request timeout")), 4000)
-        )
-        const user = await Promise.race([getCurrentUser(), timeoutPromise])
+        const timeoutPromise = new Promise<never>((_, reject) => {
+          timeoutId = setTimeout(
+            () => reject(new Error("Session verification timeout")),
+            60000
+          )
+        })
+
+        const user = await Promise.race([
+          getCurrentUser(),
+          timeoutPromise
+        ])
 
         if (!isMounted) return
 
-        if (!user || !user.role) {
+        if (getStoredToken() !== token) {
+          router.replace("/login")
+          return
+        }
+
+        if (!user || !["ADMIN", "DRIVER", "STUDENT"].includes(user.role)) {
           clearAuthSession()
           router.replace("/login?message=session_expired")
           return
         }
 
-        // Students cannot access Driver dashboard
-        if (user.role === "STUDENT") {
+        if (user.role !== "DRIVER") {
           setUnauthorizedRole(user.role)
-          setCurrentUser(user)
-          setLoading(false)
+          setCurrentUser(null)
           return
         }
 
         setCurrentUser(user)
-      } catch (err: any) {
+
+
+      } catch {
         if (!isMounted) return
 
-        // If we already have a valid driver profile from localStorage, preserve offline/cached access
-        if (storedUser && (storedUser.role === "DRIVER" || storedUser.role === "ADMIN")) {
-          console.warn("[Driver Dashboard] Auth refresh slow or offline, using stored session:", err)
-          setCurrentUser(storedUser)
-          setLoading(false)
-          return
+        setCurrentUser(null)
+
+        if (getStoredToken() === token) {
+          clearAuthSession()
         }
 
-        // Otherwise fail cleanly
-        clearAuthSession()
         router.replace("/login?message=session_expired")
+
       } finally {
+        if (timeoutId !== undefined) {
+          clearTimeout(timeoutId)
+        }
+
         if (isMounted) {
           setLoading(false)
         }
@@ -163,10 +162,10 @@ function DriverDashboardContent() {
 
           <div className="mt-6 space-y-2.5">
             <Link
-              href="/dashboard/student"
+              href={unauthorizedRole === "ADMIN" ? "/dashboard/admin" : "/dashboard/student"}
               className="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-sm transition flex items-center justify-center gap-2 shadow-lg"
             >
-              <span>Go to Student Dashboard</span>
+              <span>Go to Your Dashboard</span>
               <ArrowRight className="h-4 w-4" />
             </Link>
 
@@ -182,7 +181,7 @@ function DriverDashboardContent() {
     )
   }
 
-  if (!currentUser) return null
+  if (!currentUser || currentUser.role !== "DRIVER") return null
 
   return (
     <div className={`min-h-screen transition-colors duration-200 ${darkMode ? "bg-zinc-950 text-zinc-100" : "bg-slate-50 text-slate-900"}`}>
@@ -201,7 +200,7 @@ function DriverDashboardContent() {
                   SMART BUS <span className="text-amber-400">TRANSIT</span>
                 </span>
                 <span className="text-[10px] text-zinc-400 font-mono tracking-wider uppercase block">
-                  Driver Telemetry Cockpit &bull; {currentUser.assigned_bus || "BUS-01"}
+                  Driver Telemetry Cockpit &bull; {currentUser.assigned_bus || "UNASSIGNED"}
                 </span>
               </div>
             </Link>

@@ -18,7 +18,6 @@ import {
 import {
   getCurrentUser,
   getStoredToken,
-  getStoredUser,
   getOverview,
   getBuses,
   getAttendance,
@@ -97,54 +96,52 @@ export default function DashboardPage() {
   const checkAuthAndLoad = async () => {
     setAuthError(null)
 
-    // 1. Check localStorage first
     const token = getStoredToken()
-    const storedUser = getStoredUser()
 
     if (!token) {
+      clearAuthSession()
       router.replace("/login")
       return
     }
 
-    if (storedUser && storedUser.role) {
-      if (storedUser.role === "ADMIN") {
-        router.replace("/dashboard/admin")
-        return
-      } else if (storedUser.role === "DRIVER") {
-        router.replace("/dashboard/driver")
-        return
-      } else if (storedUser.role === "STUDENT") {
-        router.replace("/dashboard/student")
-        return
-      }
-    }
+    let timeoutId: ReturnType<typeof setTimeout> | undefined
 
-    // 2. Validate with server if no cached role
     try {
-      const timeoutPromise = new Promise<never>((_, reject) =>
-        setTimeout(() => reject(new Error("Auth request timeout")), 4000)
-      )
-      const user = await Promise.race([getCurrentUser(), timeoutPromise])
+      const timeoutPromise = new Promise<never>((_, reject) => {
+        timeoutId = setTimeout(
+          () => reject(new Error("Session verification timeout")),
+          60000
+        )
+      })
 
-      if (!user || !user.role) {
-        throw new Error("No active session detected.")
-      }
-      setCurrentUser(user)
+      const user = await Promise.race([
+        getCurrentUser(),
+        timeoutPromise
+      ])
 
-      if (user.role === "ADMIN") {
-        router.replace("/dashboard/admin")
-        return
-      } else if (user.role === "DRIVER") {
-        router.replace("/dashboard/driver")
-        return
-      } else if (user.role === "STUDENT") {
-        router.replace("/dashboard/student")
+      if (getStoredToken() !== token) {
+        router.replace("/login")
         return
       }
-    } catch (err: any) {
-      console.warn("Session check failed:", err)
-      router.replace("/login")
+
+      if (!user || !["ADMIN", "DRIVER", "STUDENT"].includes(user.role)) {
+        throw new Error("Invalid session")
+      }
+
+      router.replace("/dashboard/" + user.role.toLowerCase())
+
+    } catch {
+      if (getStoredToken() === token) {
+        clearAuthSession()
+      }
+
+      router.replace("/login?message=session_expired")
+
     } finally {
+      if (timeoutId !== undefined) {
+        clearTimeout(timeoutId)
+      }
+
       setLoading(false)
     }
   }
