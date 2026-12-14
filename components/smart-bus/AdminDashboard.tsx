@@ -92,6 +92,55 @@ export default function AdminDashboard({
   // Search states
   const [studentSearch, setStudentSearch] = useState("")
   const [studentYearFilter, setStudentYearFilter] = useState("ALL")
+  const [studentBranchFilter, setStudentBranchFilter] = useState("ALL")
+
+  const normalizeBranch = (value?: string | null) => {
+    const raw = String(value || "").trim().toUpperCase()
+    const key = raw.replace(/[^A-Z0-9]/g, "")
+
+    const aliases: Record<string, string> = {
+      CSE: "CSE",
+      COMPUTERSCIENCE: "CSE",
+      COMPUTERSCIENCEANDENGINEERING: "CSE",
+      CSEDS: "CSE-DS",
+      CSEDATASCIENCE: "CSE-DS",
+      CSEAI: "CSE-AI",
+      CSEAIML: "CSE-AI/ML",
+      ECE: "ECE",
+      ELECTRONICSANDCOMMUNICATION: "ECE",
+      EEE: "EEE",
+      ELECTRICALANDELECTRONICS: "EEE",
+      ME: "ME",
+      MECHANICALENGINEERING: "ME",
+      CIVIL: "CIVIL",
+      CIVILENGINEERING: "CIVIL",
+    }
+
+    return raw ? aliases[key] || raw : "UNASSIGNED"
+  }
+
+  const branchLabels: Record<string, string> = {
+    CSE: "Computer Science",
+    "CSE-DS": "CSE - Data Science",
+    "CSE-AI": "CSE - Artificial Intelligence",
+    "CSE-AI/ML": "CSE - AI & ML",
+    ECE: "Electronics and Communication",
+    EEE: "Electrical and Electronics",
+    ME: "Mechanical Engineering",
+    CIVIL: "Civil Engineering",
+    UNASSIGNED: "Unassigned",
+  }
+
+  const branchFormValues: Record<string, string> = {
+    CSE: "Computer Science",
+    "CSE-DS": "CSE-DS",
+    "CSE-AI": "CSE-AI",
+    "CSE-AI/ML": "CSE-AI/ML",
+    ECE: "Electronics and Communication",
+    EEE: "Electrical and Electronics",
+    ME: "Mechanical Engineering",
+    CIVIL: "Civil Engineering",
+  }
 
   const studentYearOptions = [
     { value: "ALL", label: "All Students" },
@@ -234,7 +283,15 @@ export default function AdminDashboard({
     setStudentFormName("")
     setStudentFormEmail("")
     setStudentFormPhone("+91 9")
-    setStudentFormDept("Computer Science")
+    const selectedBranch = studentBranchFilter
+    setStudentFormDept(
+      selectedBranch === "ALL" || selectedBranch === "UNASSIGNED"
+        ? ""
+        : branchFormValues[selectedBranch] ||
+          managedStudents.find(
+            s => normalizeBranch(s.department) === selectedBranch
+          )?.department || ""
+    )
     const selectedYear =
       studentYearFilter === "ALL" ||
       studentYearFilter === "UNASSIGNED"
@@ -259,7 +316,7 @@ export default function AdminDashboard({
     setStudentFormName(st.name)
     setStudentFormEmail(st.email || "")
     setStudentFormPhone(st.phone || "")
-    setStudentFormDept(st.department || "Computer Science")
+    setStudentFormDept(branchFormValues[normalizeBranch(st.department)] || st.department || "")
     const existingYear = normalizeStudentYear(st.year)
     setStudentFormYear(
       existingYear === "UNASSIGNED" ? "" : existingYear
@@ -275,6 +332,24 @@ export default function AdminDashboard({
   const handleSaveStudent = async () => {
     if (!studentFormId.trim() || !studentFormName.trim() || !studentFormEmail.trim()) {
       alert("Student ID, Name, and Email are required.")
+      return
+    }
+
+    if (!studentFormDept.trim()) {
+      alert("Please select the student's branch.")
+      return
+    }
+
+    const semester = Number(studentFormSemester)
+    const academicYear = Number(studentFormYear.charAt(0))
+
+    if (
+      !Number.isInteger(semester) ||
+      semester < 1 ||
+      semester > 8 ||
+      Math.ceil(semester / 2) !== academicYear
+    ) {
+      alert("Please select a semester matching the academic year.")
       return
     }
 
@@ -303,6 +378,7 @@ export default function AdminDashboard({
           phone: studentFormPhone,
           department: studentFormDept,
           year: studentFormYear,
+          semester: studentFormSemester,
           assigned_bus: studentFormBus,
           fee_total: Number(studentFormFeeTotal) || 16000,
           fee_paid: Number(studentFormFeePaid) || 0,
@@ -310,7 +386,7 @@ export default function AdminDashboard({
           password: studentFormPassword,
         })
         if (res.email_dispatch?.sent) {
-          setStudentEmailNotice(`Credentials successfully dispatched to ${studentFormEmail} via SMTP.`)
+          setStudentEmailNotice(`Credentials accepted for delivery to ${studentFormEmail} via email.`)
         }
       }
       await onRefreshAll()
@@ -568,12 +644,49 @@ export default function AdminDashboard({
         String(s.assigned_bus || "").toLowerCase().includes(q) ||
         String(s.department || "").toLowerCase().includes(q)
 
-      return matchesYear && matchesSearch
+      const matchesBranch =
+        studentBranchFilter === "ALL" ||
+        normalizeBranch(s.department) === studentBranchFilter
+
+      return matchesYear && matchesBranch && matchesSearch
     })
-  }, [managedStudents, studentSearch, studentYearFilter])
+  }, [managedStudents, studentSearch, studentYearFilter, studentBranchFilter])
+
+  const studentBranchOptions = Array.from(
+    new Set([
+      ...Object.keys(branchFormValues),
+      ...managedStudents.map(s => normalizeBranch(s.department)),
+    ])
+  ).sort()
+
+  const studentBranchCounts = managedStudents.reduce<Record<string, number>>(
+    (counts, student) => {
+      const matchesYear =
+        studentYearFilter === "ALL" ||
+        normalizeStudentYear(student.year) === studentYearFilter
+
+      if (matchesYear) {
+        const branch = normalizeBranch(student.department)
+        counts[branch] = (counts[branch] || 0) + 1
+      }
+
+      return counts
+    },
+    {}
+  )
+
+  const selectedBranchTotal = managedStudents.filter(
+    s => studentBranchFilter === "ALL" ||
+      normalizeBranch(s.department) === studentBranchFilter
+  ).length
 
   const studentYearCounts = managedStudents.reduce<Record<string, number>>(
     (counts, student) => {
+      if (
+        studentBranchFilter !== "ALL" &&
+        normalizeBranch(student.department) !== studentBranchFilter
+      ) return counts
+
       const year = normalizeStudentYear(student.year)
       counts[year] = (counts[year] || 0) + 1
       return counts
@@ -1261,7 +1374,7 @@ export default function AdminDashboard({
                 <Search className="h-4 w-4 absolute left-3 top-2.5 text-zinc-500" />
                 <input
                   type="text"
-                  placeholder="Search by ID, name, bus..."
+                  placeholder="Search ID, name, branch, bus..."
                   value={studentSearch}
                   onChange={(e) => setStudentSearch(e.target.value)}
                   className="pl-9 pr-3.5 py-1.5 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-white placeholder-zinc-500 w-56 focus:outline-none focus:border-zinc-700"
@@ -1319,16 +1432,61 @@ export default function AdminDashboard({
                       : "text-white"
                   }`}>
                     {option.value === "ALL"
-                      ? managedStudents.length
+                      ? selectedBranchTotal
                       : studentYearCounts[option.value] || 0}
                   </span>
                 </button>
               ))}
             </div>
 
+            <div className="rounded-xl border border-zinc-800 bg-zinc-950/50 p-4">
+              <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
+                <h4 className="text-sm font-bold text-white">
+                  Branch-wise Management
+                </h4>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStudentYearFilter("ALL")
+                    setStudentBranchFilter("ALL")
+                    setStudentSearch("")
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-300"
+                >
+                  Reset Filters
+                </button>
+              </div>
+
+              <select
+                aria-label="Filter students by branch"
+                value={studentBranchFilter}
+                onChange={e => setStudentBranchFilter(e.target.value)}
+                className="w-full sm:w-80 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-700 text-sm text-white"
+              >
+                <option value="ALL">All Branches</option>
+                {studentBranchOptions.map(branch => (
+                  <option key={branch} value={branch}>
+                    {branchLabels[branch] || branch} ({studentBranchCounts[branch] || 0})
+                  </option>
+                ))}
+              </select>
+
+              <div className="flex flex-wrap gap-2 mt-3 text-xs">
+                <span className="rounded-lg bg-zinc-800 px-3 py-1.5 text-zinc-300">
+                  Year: {studentYearFilter === "ALL" ? "All Years" : studentYearFilter}
+                </span>
+                <span className="rounded-lg bg-zinc-800 px-3 py-1.5 text-zinc-300">
+                  Branch: {studentBranchFilter === "ALL" ? "All Branches" : branchLabels[studentBranchFilter] || studentBranchFilter}
+                </span>
+                <span className="rounded-lg bg-emerald-950/50 px-3 py-1.5 text-emerald-400">
+                  {filteredStudents.length} matching students
+                </span>
+              </div>
+            </div>
+
             {filteredStudents.length === 0 && (
               <div className="rounded-xl border border-zinc-800 p-4 text-center text-sm text-zinc-400">
-                No students found for the selected academic year and search.
+                No students found for the selected year, branch and search.
               </div>
             )}
           </div>
@@ -1358,12 +1516,17 @@ export default function AdminDashboard({
                           ? "Year not assigned"
                           : normalizeStudentYear(st.year)}
                       </div>
+                      <div className="mt-1 text-xs text-zinc-400">
+                        {branchLabels[normalizeBranch(st.department)] ||
+                          normalizeBranch(st.department)}
+                        {st.semester ? " | Semester " + st.semester : ""}
+                      </div>
                     </td>
                     <td className="py-3 px-4 text-xs">
                       <div>{st.email}</div>
                       <div className="text-zinc-500">{st.phone}</div>
                     </td>
-                    <td className="py-3 px-4 font-mono text-zinc-300">{st.assigned_bus || "BUS-01"}</td>
+                    <td className="py-3 px-4 font-mono text-zinc-300">{st.assigned_bus || "Unassigned"}</td>
                     <td className="py-3 px-4">
                       <span
                         className={`px-2 py-0.5 rounded-full text-xs font-semibold ${
@@ -1374,7 +1537,7 @@ export default function AdminDashboard({
                             : "bg-rose-500/20 text-rose-400"
                         }`}
                       >
-                        {st.fee_status || "PAID"}
+                        {st.fee_status || "UNKNOWN"}
                       </span>
                     </td>
                     <td className="py-3 px-4">
@@ -1803,6 +1966,11 @@ export default function AdminDashboard({
                     onChange={(e) => setStudentFormDept(e.target.value)}
                     className="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-white focus:outline-none focus:border-emerald-500"
                   >
+                    <option value="" disabled>Select branch</option>
+                    {studentFormDept &&
+                      !Object.values(branchFormValues).includes(studentFormDept) && (
+                        <option value={studentFormDept}>{studentFormDept}</option>
+                      )}
                     <option value="Computer Science">CSE</option>
                     <option value="CSE-AI">CSE (AI)</option>
                     <option value="CSE-DS">CSE (Data Science)</option>
@@ -1817,7 +1985,13 @@ export default function AdminDashboard({
                   <label className="block text-zinc-300 font-semibold mb-1">Year</label>
                   <select
                     value={studentFormYear}
-                    onChange={(e) => setStudentFormYear(e.target.value)}
+                    onChange={(e) => {
+                      const year = e.target.value
+                      setStudentFormYear(year)
+                      setStudentFormSemester(
+                        String((Number(year.charAt(0)) - 1) * 2 + 1)
+                      )
+                    }}
                     className="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-white focus:outline-none focus:border-emerald-500"
                   >
                     <option value="" disabled>Select academic year</option>
