@@ -1,6 +1,7 @@
 "use client"
 
 
+import { formatAttendanceIST } from "@/lib/attendance-time"
 import ChangePassword from "@/components/smart-bus/ChangePassword"
 import EmergencySOS from "./EmergencySOS"
 import { useState, useEffect, useRef } from "react"
@@ -834,7 +835,7 @@ const res = await recordAttendanceEvent(
             <table className="w-full text-left text-sm">
               <thead className="text-xs text-zinc-400 uppercase tracking-wider border-b border-zinc-800 bg-zinc-950/50">
                 <tr>
-                  <th className="py-3 px-4">Timestamp</th>
+                  <th className="py-3 px-4">Timestamp (IST)</th>
                   <th className="py-3 px-4">Student</th>
                   <th className="py-3 px-4">Stop</th>
                   <th className="py-3 px-4">Action</th>
@@ -845,7 +846,7 @@ const res = await recordAttendanceEvent(
                 {attendanceList.slice(0, 10).map((log, idx) => (
                   <tr key={idx} className="hover:bg-zinc-800/30 transition">
                     <td className="py-3 px-4 font-mono text-xs">
-                      {log.date} {log.time}
+                      {formatAttendanceIST(log)}
                     </td>
                     <td className="py-3 px-4 font-semibold text-white">
                       {log.name || log.student_id}

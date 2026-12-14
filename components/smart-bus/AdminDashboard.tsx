@@ -1,5 +1,6 @@
 "use client"
 
+import { formatAttendanceIST } from "@/lib/attendance-time"
 import ChangePassword from "@/components/smart-bus/ChangePassword"
 
 import { useState, useMemo } from "react"
@@ -1700,7 +1701,7 @@ export default function AdminDashboard({
             <table className="w-full text-left text-sm">
               <thead className="text-xs text-zinc-400 uppercase tracking-wider border-b border-zinc-800 bg-zinc-950/50">
                 <tr>
-                  <th className="py-3 px-4">Timestamp</th>
+                  <th className="py-3 px-4">Timestamp (IST)</th>
                   <th className="py-3 px-4">Student</th>
                   <th className="py-3 px-4">Bus Unit</th>
                   <th className="py-3 px-4">Terminal / Stop</th>
@@ -1712,7 +1713,7 @@ export default function AdminDashboard({
                 {filteredAttendance.map((a, idx) => (
                   <tr key={idx} className="hover:bg-zinc-800/30 transition">
                     <td className="py-3 px-4 font-mono text-xs">
-                      {a.date} {a.time && `ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¢ ${a.time}`}
+                      {formatAttendanceIST(a)}
                     </td>
                     <td className="py-3 px-4 font-semibold text-white">
                       {a.name || a.student_id}
