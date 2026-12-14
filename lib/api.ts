@@ -615,6 +615,7 @@ export async function getStudentQrToken(): Promise<StudentQrTokenResponse> {
 // =========================================================
 
 export interface GPSLocation {
+  accuracy?: number | null
   success: boolean
 
   available: boolean
@@ -658,7 +659,9 @@ export async function updateBusGPS(
   latitude: number,
   longitude: number,
   speed?: number | null,
-  heading?: number | null
+  heading?: number | null,
+  accuracy?: number,
+  fixTimestamp?: number
 ): Promise<GPSLocation> {
   return apiRequest<GPSLocation>(
     "/api/v1/smart-bus/gps",
@@ -681,8 +684,10 @@ export async function updateBusGPS(
         heading:
           heading,
 
-        timestamp:
-          new Date().toISOString(),
+        accuracy,
+        timestamp: fixTimestamp === undefined
+          ? new Date().toISOString()
+          : new Date(fixTimestamp).toISOString(),
       }),
     }
   )

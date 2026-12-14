@@ -709,8 +709,8 @@ const res = await recordAttendanceEvent(
         </div>
       )}
       {/* GPS Broadcaster Component */}
-      {(activeTab === "gps" || activeTab === "all") && (
-        <div id="section-gps" className="rounded-2xl border border-zinc-800 bg-zinc-900/60 p-4 sm:p-5">
+      {(
+        <div hidden={activeTab !== "gps" && activeTab !== "all"} id="section-gps" className="rounded-2xl border border-zinc-800 bg-zinc-900/60 p-4 sm:p-5">
           <h3 className="text-lg font-bold text-white mb-2 flex items-center gap-2">
             <Radio className="h-5 w-5 text-emerald-400 animate-pulse" />
             Live GPS Telemetry Broadcaster

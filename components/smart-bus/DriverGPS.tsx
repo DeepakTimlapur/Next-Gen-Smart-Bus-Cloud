@@ -112,7 +112,7 @@ export default function DriverGPS({ busId, onStatusChanged }: DriverGPSProps) {
 
   // Transmit actual coordinates and periodically resolve the address.
   const transmitLocation = useCallback(
-    async (lat: number, lng: number, spd: number | null, hdg: number | null) => {
+    async (lat: number, lng: number, spd: number | null, hdg: number | null, accuracy?: number, fixTimestamp?: number) => {
       if (!effectiveBusId) {
         setError("No assigned bus. GPS telemetry was not transmitted.")
         return
@@ -133,7 +133,7 @@ export default function DriverGPS({ busId, onStatusChanged }: DriverGPSProps) {
           lng,
           spd !== null ? spd : undefined,
           hdg !== null ? hdg : undefined
-        )
+        , accuracy, fixTimestamp)
 
         // Update the marker immediately.
         setLocation({
@@ -206,6 +206,7 @@ export default function DriverGPS({ busId, onStatusChanged }: DriverGPSProps) {
 
     try {
       const gps = await getBusLocation(effectiveBusId)
+      if (gps.latitude == null || gps.longitude == null) return
       const latitude = Number(gps.latitude)
       const longitude = Number(gps.longitude)
 
@@ -298,14 +299,78 @@ export default function DriverGPS({ busId, onStatusChanged }: DriverGPSProps) {
       }
 
       setLastUpdate(
-        gpsData.last_gps_time || gpsData.timestamp || new Date().toISOString()
+        gpsData.last_gps_time || gpsData.timestamp || null
       )
     } catch (err) {
       console.error("Failed to fetch server GPS location:", err)
     }
   }, [effectiveBusId])
+  // Request a fresh device position while real tracking is active.
+  useEffect(() => {
+    if (!tracking || gpsMode !== "REAL" || !effectiveBusId) return
+    if (!navigator.geolocation) return
+
+    let cancelled = false
+    let inFlight = false
+
+    const refreshPosition = () => {
+      if (cancelled || inFlight) return
+
+      inFlight = true
+
+      navigator.geolocation.getCurrentPosition(
+        position => {
+          if (cancelled) {
+            inFlight = false
+            return
+          }
+
+          const age = Date.now() - position.timestamp
+
+          if (!Number.isFinite(age) || age > 15000 || age < -5000) {
+            inFlight = false
+            return
+          }
+
+          const coords = position.coords
+
+          void transmitLocation(
+            coords.latitude,
+            coords.longitude,
+            coords.speed === null ? null : coords.speed * 3.6,
+            coords.heading,
+            coords.accuracy,
+            position.timestamp
+          ).finally(() => {
+            inFlight = false
+          })
+        },
+        error => {
+          inFlight = false
+
+          if (!cancelled) {
+            setError("GPS refresh: " + error.message)
+          }
+        },
+        {
+          enableHighAccuracy: true,
+          maximumAge: 0,
+          timeout: 12000
+        }
+      )
+    }
+
+    const interval = window.setInterval(refreshPosition, 15000)
+
+    return () => {
+      cancelled = true
+      window.clearInterval(interval)
+    }
+  }, [tracking, gpsMode, effectiveBusId, transmitLocation])
+
   // Real GPS Geolocation Watcher
   const startRealTracking = () => {
+    if (watchId.current !== null) return
     if (!effectiveBusId) {
       setError("No assigned bus. GPS broadcast cannot start.")
       return
@@ -351,7 +416,7 @@ export default function DriverGPS({ busId, onStatusChanged }: DriverGPSProps) {
             ? position.coords.heading
             : null
 
-        void transmitLocation(latitude, longitude, speed, heading)
+        void transmitLocation(latitude, longitude, speed, heading, position.coords.accuracy, position.timestamp)
       },
       (positionError) => {
         switch (positionError.code) {
@@ -371,7 +436,7 @@ export default function DriverGPS({ busId, onStatusChanged }: DriverGPSProps) {
       {
         enableHighAccuracy: true,
         maximumAge: 3000,
-        timeout: 10000,
+        timeout: 20000,
       }
     )
 
@@ -428,7 +493,7 @@ export default function DriverGPS({ busId, onStatusChanged }: DriverGPSProps) {
     if (gpsMode === "REAL") {
       startRealTracking()
     } else {
-      startSimulatedTracking()
+      setError("Simulated GPS is disabled. Use actual device location.")
     }
   }
 
@@ -535,6 +600,8 @@ export default function DriverGPS({ busId, onStatusChanged }: DriverGPSProps) {
           <div className="inline-flex rounded-lg bg-zinc-950 p-1 border border-zinc-800">
             <button
               id="btn-gps-mode-simulated"
+              disabled
+              title="Simulated GPS is disabled in the cloud dashboard."
               onClick={() => {
                 if (tracking) stopTracking()
                 setGpsMode("SIMULATED")
@@ -559,7 +626,7 @@ export default function DriverGPS({ busId, onStatusChanged }: DriverGPSProps) {
                   : "text-zinc-400 hover:text-white"
               }`}
             >
-              Driver Phone GPS
+              Real Device GPS
             </button>
           </div>
         </div>
@@ -573,7 +640,7 @@ export default function DriverGPS({ busId, onStatusChanged }: DriverGPSProps) {
         ) : (
           <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
             <Navigation className="h-3.5 w-3.5 text-emerald-400" />
-            [DRIVER MOBILE GPS]
+            [REAL DEVICE GPS]
           </span>
         )}
       </div>
@@ -587,7 +654,7 @@ export default function DriverGPS({ busId, onStatusChanged }: DriverGPSProps) {
             <MapPin className="h-3.5 w-3.5 text-emerald-400" />
           </div>
           <p className="font-semibold text-white text-sm truncate">
-            {humanLocation.area || (location ? "Resolving location..." : "Waiting for phone GPS fix")}
+            {humanLocation.area || (location ? "Resolving location..." : "Waiting for device GPS fix")}
           </p>
           <p className="text-xs text-zinc-500 mt-0.5">
             {[humanLocation.city, humanLocation.state, humanLocation.country].filter(Boolean).join(", ")}
@@ -601,8 +668,8 @@ export default function DriverGPS({ busId, onStatusChanged }: DriverGPSProps) {
             <Compass className="h-3.5 w-3.5 text-amber-400" />
           </div>
           <div className="font-mono text-xs text-zinc-200 space-y-0.5">
-            <p>LAT: {location ? `${location.latitude.toFixed(6)}?` : "Waiting for GPS"}</p>
-            <p>LNG: {location ? `${location.longitude.toFixed(6)}?` : "Waiting for GPS"}</p>
+            <p>LAT: {location ? `${location.latitude.toFixed(6)}` : "Waiting for GPS"}</p>
+            <p>LNG: {location ? `${location.longitude.toFixed(6)}` : "Waiting for GPS"}</p>
           </div>
           <p className="text-[11px] text-zinc-500 mt-1">
             {lastUpdate ? `Last ping: ${lastUpdate}` : "Awaiting broadcast"}
@@ -644,7 +711,7 @@ export default function DriverGPS({ busId, onStatusChanged }: DriverGPSProps) {
           {tracking && (
             <span className="flex items-center gap-1.5 text-xs text-emerald-400 font-medium ml-2">
               <span className="h-2 w-2 rounded-full bg-emerald-400 animate-ping" />
-              Transmitting packets every 3-4s
+              GPS watcher active
             </span>
           )}
         </div>

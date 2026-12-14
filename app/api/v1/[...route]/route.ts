@@ -1544,7 +1544,7 @@ export async function POST(
     const result = await serverDb.recordAttendanceEvent({
       student_id: student.student_id,
       bus_id: busId,
-      stop: String(body.stop || "Campus Terminal").trim(),
+      stop: await serverDb.resolveAttendanceLocation(busId),
       event_type: "BOARDED",
     })
 
@@ -1674,16 +1674,61 @@ export async function POST(
       return NextResponse.json({ detail: "Heading must be between 0 and 360 degrees." }, { status: 400 })
     }
 
+    if (
+      typeof body.latitude !== "number" ||
+      typeof body.longitude !== "number"
+    ) {
+      return NextResponse.json(
+        { detail: "Numeric GPS coordinates are required." },
+        { status: 400 }
+      )
+    }
+
+    const accuracy = body.accuracy == null
+      ? undefined
+      : body.accuracy
+
+    if (
+      accuracy !== undefined &&
+      (
+        typeof accuracy !== "number" ||
+        !Number.isFinite(accuracy) ||
+        accuracy < 0
+      )
+    ) {
+      return NextResponse.json(
+        { detail: "Invalid GPS accuracy." },
+        { status: 400 }
+      )
+    }
+
+    const fixTime = typeof body.timestamp === "string"
+      ? Date.parse(body.timestamp)
+      : NaN
+
+    const fixAge = Date.now() - fixTime
+
+    if (
+      !Number.isFinite(fixTime) ||
+      fixAge > 30000 ||
+      fixAge < -5000
+    ) {
+      return NextResponse.json(
+        { detail: "GPS fix is stale or has an invalid timestamp." },
+        { status: 400 }
+      )
+    }
+
     const result = await serverDb.updateGpsLocation({
       bus_id,
       latitude,
       longitude,
       speed,
       heading,
+      accuracy,
+      fix_timestamp: new Date(fixTime).toISOString(),
       route: user.role === "ADMIN" ? body.route : undefined,
       driver_id: user.username,
-      area: body.area,
-      city: body.city,
     })
 
     return NextResponse.json(result)

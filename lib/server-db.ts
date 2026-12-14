@@ -1043,6 +1043,8 @@ export class MongoDatabaseService {
 
   // Live GPS Telemetry
   async updateGpsLocation(telemetry: {
+    accuracy?: number
+    fix_timestamp?: string
     bus_id: string
     latitude: number
     longitude: number
@@ -1054,14 +1056,15 @@ export class MongoDatabaseService {
     city?: string
   }): Promise<{ success: boolean; message: string; timestamp: string }> {
     const now = new Date().toISOString()
+    const fixTimestamp = telemetry.fix_timestamp || now
     const bus_id = telemetry.bus_id
     const speed = Number(telemetry.speed || 0)
     const heading = Number(telemetry.heading || 0)
 
     let area = telemetry.area
     let city = telemetry.city
-    let state = "Karnataka"
-    let country = "India"
+    let state = ""
+    let country = ""
 
     if (!area || !city) {
       try {
@@ -1084,6 +1087,7 @@ export class MongoDatabaseService {
       bus_id: bus_id,
       latitude: telemetry.latitude,
       longitude: telemetry.longitude,
+      accuracy: telemetry.accuracy ?? null,
       speed,
       heading,
       route: telemetry.route || "",
@@ -1093,23 +1097,32 @@ export class MongoDatabaseService {
       city,
       state,
       country,
-      timestamp: now,
+      timestamp: fixTimestamp,
     }
 
     await withMongo(
       async (db) => {
         await db.collection("buses").updateOne(
-          { bus_id },
+          {
+            bus_id,
+            $or: [
+              { last_gps_time: { $exists: false } },
+              { last_gps_time: null },
+              { last_gps_time: { $lte: fixTimestamp } },
+            ],
+          },
           {
             $set: {
               latitude: telemetry.latitude,
               longitude: telemetry.longitude,
+              gps_accuracy: telemetry.accuracy ?? null,
               speed,
               heading,
-              area,
-              city,
-              status: speed > 2 ? "IN_TRANSIT" : "ACTIVE",
-              last_gps_time: now,
+              area: area || "",
+              city: city || "",
+              state: state || "",
+              country: country || "",
+              last_gps_time: fixTimestamp,
               updated_at: now,
             },
           }
@@ -1123,10 +1136,13 @@ export class MongoDatabaseService {
           b.longitude = telemetry.longitude
           b.speed = speed
           b.heading = heading
-          if (area) b.area = area
-          if (city) b.city = city
-          b.status = speed > 2 ? "IN_TRANSIT" : "ACTIVE"
-          b.last_gps_time = now
+          b.area = area || ""
+          b.city = city || ""
+          b.state = state || ""
+          b.country = country || ""
+
+          b.gps_accuracy = telemetry.accuracy ?? null
+          b.last_gps_time = fixTimestamp
           b.updated_at = now
         }
         mem.gpsLocations.push(locationRecord)
@@ -1319,63 +1335,25 @@ export class MongoDatabaseService {
     try {
       const bus = await this.getBusById(busId)
 
-      if (!bus) return "Location unavailable"
-
-      const lat = bus.latitude
-      const lon = bus.longitude
-      const age = bus.last_gps_time
-        ? Date.now() - Date.parse(bus.last_gps_time)
-        : Infinity
-
-      if (
-        typeof lat !== "number" ||
-        typeof lon !== "number" ||
-        !Number.isFinite(lat) ||
-        !Number.isFinite(lon) ||
-        Math.abs(lat) > 90 ||
-        Math.abs(lon) > 180 ||
-        !Number.isFinite(age) ||
-        age < -5000 ||
-        age > 30000
-      ) {
+      if (!bus || !validAttendanceGps(bus)) {
         return "Location unavailable"
       }
 
+      const lat = bus.latitude
+      const lon = bus.longitude
+
       const fallback = `GPS (${lat.toFixed(6)}, ${lon.toFixed(6)})`
 
-      try {
-        const base = process.env.SMARTBUS_INTERNAL_URL ||
-          "http://127.0.0.1:3001"
-
-        const url = new URL("/api/geocode/reverse", base)
-        url.searchParams.set("lat", String(lat))
-        url.searchParams.set("lon", String(lon))
-
-        const response = await fetch(url, {
-          cache: "no-store",
-          signal: AbortSignal.timeout(4000)
-        })
-
-        if (!response.ok) return fallback
-
-        const address = await response.json()
-
-        const parts = [
-          address.area,
-          address.city,
-          address.state
-        ].filter(
+      const parts = [bus.area, bus.city]
+        .filter(
           (value): value is string =>
-            typeof value === "string" && value.trim().length > 0
+            typeof value === "string" &&
+            value.trim().length > 0
         )
+        .map(value => value.trim())
 
-        return [...new Set(parts)].join(", ") ||
-          address.display_name ||
-          fallback
+      return [...new Set(parts)].join(", ") || fallback
 
-      } catch {
-        return fallback
-      }
     } catch {
       return "Location unavailable"
     }
@@ -2424,19 +2402,15 @@ export class MongoDatabaseService {
   }
 
   async startBus(bus_id: string): Promise<BusDoc | null> {
-    const now = new Date().toISOString()
     return await this.updateBus(bus_id, {
       status: "ACTIVE",
-      last_gps_time: now,
     })
   }
 
   async stopBus(bus_id: string): Promise<BusDoc | null> {
-    const now = new Date().toISOString()
     return await this.updateBus(bus_id, {
       status: "INACTIVE",
       speed: 0,
-      last_gps_time: now,
     })
   }
 
@@ -2845,7 +2819,7 @@ export class MongoDatabaseService {
 
     try {
       const bus_id = params.bus_id.trim()
-    const stop = "Location unavailable"
+    const stop = await this.resolveAttendanceLocation(bus_id)
     const rawFaces = Array.isArray(params.faces) ? params.faces : []
     const overflow = rawFaces.length > 4
     // Process up to 4 faces simultaneously

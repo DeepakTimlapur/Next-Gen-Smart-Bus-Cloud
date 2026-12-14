@@ -100,6 +100,7 @@ export interface DriverDoc {
 }
 
 export interface BusDoc {
+  gps_accuracy?: number | null
   bus_id: string
   bus_number: string
   bus_name: string
@@ -205,6 +206,7 @@ export interface IoTDeviceDoc {
 }
 
 export interface GpsLocationDoc {
+  accuracy?: number | null
   busId: string
   bus_id?: string
   latitude: number
