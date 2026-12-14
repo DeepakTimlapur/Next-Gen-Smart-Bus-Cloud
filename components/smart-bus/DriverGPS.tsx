@@ -349,13 +349,17 @@ export default function DriverGPS({ busId, onStatusChanged }: DriverGPSProps) {
           inFlight = false
 
           if (!cancelled) {
-            setError("GPS refresh: " + error.message)
+            if (error.code === 3) {
+              console.warn("GPS refresh timed out. Retrying.")
+            } else {
+              setError("GPS refresh: " + error.message)
+            }
           }
         },
         {
           enableHighAccuracy: true,
           maximumAge: 0,
-          timeout: 12000
+          timeout: 25000
         }
       )
     }
