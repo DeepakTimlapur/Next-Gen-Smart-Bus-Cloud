@@ -432,7 +432,7 @@ export async function GET(
     }
 
     const adminOnlyRead =
-      /^(smart-bus\/)?iot\/devices(?:\/|$)/.test(pathStr) ||
+      (/^(smart-bus\/)?iot\/devices(?:\/|$)/.test(pathStr) && pathStr !== "smart-bus/iot/devices" && pathStr !== "iot/devices") ||
       /^(smart-bus\/)?trips(?:\/|$)/.test(pathStr) ||
       /^(smart-bus\/)?passengers\/state$/.test(pathStr)
 
@@ -931,8 +931,59 @@ export async function GET(
 
   // 18. IoT: List Hardware Devices
   if (pathStr === "smart-bus/iot/devices" || pathStr === "iot/devices") {
-    const devices = await serverDb.getIotDevices()
-    return NextResponse.json({ devices: devices.map(({ api_key_hash, ...safe }) => safe), count: devices.length })
+    const user = await getAuthUser(authHeader)
+
+    if (!user) {
+      return NextResponse.json(
+        { detail: "Authentication required." },
+        { status: 401 }
+      )
+    }
+
+    if (user.role !== "ADMIN" && user.role !== "DRIVER") {
+      return NextResponse.json(
+        { detail: "Device access denied." },
+        { status: 403 }
+      )
+    }
+
+    const assignedBus = String(user.assigned_bus || "").trim()
+
+    if (user.role === "DRIVER" && !assignedBus) {
+      return NextResponse.json(
+        { detail: "No bus assigned to this driver." },
+        { status: 403 }
+      )
+    }
+
+    const allDevices = await serverDb.getIotDevices()
+
+    const authorizedDevices = user.role === "ADMIN"
+      ? allDevices
+      : allDevices.filter(
+          device => String(device.bus_id || "").trim() === assignedBus
+        )
+
+    const devices = authorizedDevices.map(device => ({
+      device_id: device.device_id,
+      device_name: device.device_name,
+      device_type: device.device_type,
+      bus_id: device.bus_id,
+      camera_role: device.camera_role,
+      status: device.status,
+      last_seen: device.last_seen,
+      firmware_version: device.firmware_version,
+      camera_status: device.camera_status,
+      gps_status: device.gps_status,
+      network_status: device.network_status,
+      created_at: device.created_at,
+      updated_at: device.updated_at
+    }))
+
+    return NextResponse.json({
+      devices,
+      count: devices.length
+    })
   }
 
   // 19. IoT: Get Single Hardware Device
