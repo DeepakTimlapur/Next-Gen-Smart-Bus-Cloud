@@ -1525,7 +1525,7 @@ export async function POST(
 
     if (
       bus.trip_active !== true ||
-      bus.trip_phase !== "ENTRY" ||
+      (bus.trip_phase !== "ENTRY" && bus.trip_phase !== "EXIT") ||
       !bus.current_trip_id
     ) {
       return NextResponse.json(
@@ -1534,24 +1534,46 @@ export async function POST(
       )
     }
 
-    if (student.is_boarded === true) {
+    // The server controls the attendance direction.
+    const scanMode = bus.trip_phase === "EXIT" ? "EXIT" : "ENTRY"
+    const requestedMode = String(body.mode || "").trim().toUpperCase()
+
+    if (requestedMode && requestedMode !== scanMode) {
       return NextResponse.json({
         success: false,
-        detail: `Student is already boarded on ${student.boarded_bus_id || "an active bus"}`,
+        detail: `Scanner mode mismatch. Current bus mode is ${scanMode}.`,
       }, { status: 409 })
     }
+
+    const requestedTripId = String(body.trip_id || "").trim()
+
+    if (
+      requestedTripId &&
+      requestedTripId !== String(bus.current_trip_id)
+    ) {
+      return NextResponse.json({
+        success: false,
+        detail: "Scanner trip mismatch. Refresh the QR and try again.",
+      }, { status: 409 })
+    }
+
+    const eventType = scanMode === "EXIT" ? "EXITED" : "BOARDED"
 
     const result = await serverDb.recordAttendanceEvent({
       student_id: student.student_id,
       bus_id: busId,
       stop: await serverDb.resolveAttendanceLocation(busId),
-      event_type: "BOARDED",
+      event_type: eventType,
+      expected_trip_id: String(bus.current_trip_id),
+      verification_method: "QR",
     })
 
     return NextResponse.json({
       ...result,
       verification_method: "QR",
       universal_qr: true,
+      scan_mode: scanMode,
+      trip_id: bus.current_trip_id,
       assigned_bus: assignedBus,
       attendance_mode: "ASSIGNED_BUS_RESTRICTED",
     }, {

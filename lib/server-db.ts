@@ -1364,6 +1364,8 @@ export class MongoDatabaseService {
     bus_id: string
     stop?: string
     event_type?: "BOARDED" | "EXITED" | "DENIED" | "AUTO"
+    expected_trip_id?: string
+    verification_method?: "QR"
   }): Promise<AttendanceResult> {
     const student_id = params.student_id.trim()
     const bus_id = params.bus_id.trim()
@@ -1664,6 +1666,37 @@ export class MongoDatabaseService {
 
           const activeTripId = String(freshBus.current_trip_id)
 
+          if (
+            params.expected_trip_id &&
+            params.expected_trip_id !== activeTripId
+          ) {
+            return rejectTransition(
+              "Trip changed during scanning. Refresh the QR and try again."
+            )
+          }
+
+          if (params.verification_method === "QR") {
+            const expectedPhase =
+              params.event_type === "EXITED" ? "EXIT" : "ENTRY"
+
+            if (
+              freshBus.trip_active !== true ||
+              freshBus.trip_phase !== expectedPhase
+            ) {
+              return rejectTransition(
+                "Attendance mode changed during scanning."
+              )
+            }
+            if (
+              freshStudent.account_status !== "ACTIVE" ||
+              String(freshStudent.bus_id || "").trim() !== bus_id
+            ) {
+              return rejectTransition(
+                "Student account or bus assignment is no longer valid."
+              )
+            }
+          }
+
           const entryKey = `${student_id}:${activeTripId}:BOARDED`
           const exitKey = `${student_id}:${activeTripId}:EXITED`
 
@@ -1760,6 +1793,9 @@ export class MongoDatabaseService {
             driver_id: freshBus?.driver_id || undefined,
             trip_id: activeTripId,
             idempotency_key: eventKey,
+            ...(params.verification_method === "QR"
+              ? { verification_method: "QR" }
+              : {}),
             latitude: validAttendanceGps(freshBus) ? freshBus?.latitude : undefined,
             longitude: validAttendanceGps(freshBus) ? freshBus?.longitude : undefined,
             address: freshBus
@@ -1900,6 +1936,29 @@ export class MongoDatabaseService {
 
           const activeTripId = String(currentBus.current_trip_id)
 
+          if (
+            params.expected_trip_id &&
+            params.expected_trip_id !== activeTripId
+          ) {
+            return rejectTransition("Trip changed during scanning.")
+          }
+
+          if (
+            params.verification_method === "QR" &&
+            (
+              currentBus.trip_active !== true ||
+              currentBus.trip_phase !== (
+                params.event_type === "EXITED" ? "EXIT" : "ENTRY"
+              ) ||
+              currentStudent.account_status !== "ACTIVE" ||
+              String(currentStudent.bus_id || "").trim() !== bus_id
+            )
+          ) {
+            return rejectTransition(
+              "Student account or bus assignment is no longer valid."
+            )
+          }
+
           const entryKey = `${student_id}:${activeTripId}:BOARDED`
           const exitKey = `${student_id}:${activeTripId}:EXITED`
 
@@ -1975,6 +2034,9 @@ export class MongoDatabaseService {
             driver_id: currentBus?.driver_id || undefined,
             trip_id: activeTripId,
             idempotency_key: isBoardedNow ? entryKey : exitKey,
+            ...(params.verification_method === "QR"
+              ? { verification_method: "QR" }
+              : {}),
             latitude: validAttendanceGps(currentBus) ? currentBus?.latitude : undefined,
             longitude: validAttendanceGps(currentBus) ? currentBus?.longitude : undefined,
             address: currentBus
