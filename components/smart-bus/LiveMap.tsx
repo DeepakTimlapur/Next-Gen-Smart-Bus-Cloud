@@ -96,13 +96,13 @@ export default function LiveMap({
         // CARTO Voyager basemap; allow a custom URL from .env.local
         const cartoTileUrl =
           process.env.NEXT_PUBLIC_CARTO_BASEMAP_URL ||
-          "https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png"
+          "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
 
         L.tileLayer(cartoTileUrl, {
           maxZoom: 19,
           subdomains: "abcd",
           attribution:
-            '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>',
+            '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
         }).addTo(map)
 
         // Custom zoom control in bottom right
