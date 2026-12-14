@@ -45,6 +45,64 @@ async function getRequestBody(req: NextRequest): Promise<Record<string, any>> {
   }
 }
 
+import { createHash as sessionHash, createHmac as sessionHmac } from "node:crypto"
+
+const loginWindowMs = 5 * 60 * 1000
+const loginMaxAttempts = 5
+const loginMaxBuckets = 5000
+
+const loginAttempts = new Map<
+  string,
+  { count: number; expires: number }
+>()
+
+function sessionFingerprint(passwordHash: string): string {
+  const secret = process.env.JWT_SECRET
+  if (!secret) throw new Error("JWT_SECRET is required")
+
+  return sessionHmac("sha256", secret)
+    .update("smartbus-session:" + passwordHash)
+    .digest("hex")
+}
+
+function consumeLoginAttempt(username: string): boolean {
+  const now = Date.now()
+
+  for (const [key, entry] of loginAttempts) {
+    if (entry.expires <= now) loginAttempts.delete(key)
+  }
+
+  const key = sessionHash("sha256")
+    .update(username.trim().toLowerCase())
+    .digest("hex")
+
+  let entry = loginAttempts.get(key)
+
+  if (!entry) {
+    if (loginAttempts.size >= loginMaxBuckets) return false
+
+    entry = {
+      count: 0,
+      expires: now + loginWindowMs,
+    }
+
+    loginAttempts.set(key, entry)
+  }
+
+  if (entry.count >= loginMaxAttempts) return false
+
+  entry.count += 1
+  return true
+}
+
+function clearLoginAttempts(username: string): void {
+  const key = sessionHash("sha256")
+    .update(username.trim().toLowerCase())
+    .digest("hex")
+
+  loginAttempts.delete(key)
+}
+
 // Authentication / Authorization helpers
 async function getAuthUser(authHeader: string | null): Promise<AuthUser | null> {
   if (!authHeader || !authHeader.startsWith("Bearer ")) return null
@@ -54,6 +112,18 @@ async function getAuthUser(authHeader: string | null): Promise<AuthUser | null> 
 
   const userDoc = await serverDb.findUserByUsername(payload.sub)
   if (!userDoc) return null
+
+  const sessionClaim = (
+    payload as unknown as { session_version?: string }
+  ).session_version
+
+  if (
+    !sessionClaim ||
+    !userDoc.password_hash ||
+    sessionClaim !== sessionFingerprint(userDoc.password_hash)
+  ) {
+    return null
+  }
 
   if (!["ADMIN", "DRIVER", "STUDENT"].includes(userDoc.role)) {
     return null
@@ -1215,6 +1285,16 @@ export async function POST(
       return NextResponse.json({ detail: "Username and password are required" }, { status: 400 })
     }
 
+    if (!consumeLoginAttempt(username)) {
+      return NextResponse.json(
+        { detail: "Too many login attempts. Try again in 5 minutes." },
+        {
+          status: 429,
+          headers: { "Retry-After": "300" },
+        }
+      )
+    }
+
     const user = await serverDb.findUserByUsername(username)
     if (!user) {
       return NextResponse.json({ detail: "Invalid username or password" }, { status: 401 })
@@ -1239,8 +1319,11 @@ export async function POST(
       return NextResponse.json({ detail: "Invalid username or password" }, { status: 401 })
     }
 
+    clearLoginAttempts(username)
+
     const token = createJwtToken({
       sub: user.username,
+      session_version: sessionFingerprint(user.password_hash),
       role: user.role,
       name: user.name,
       assigned_bus: user.assigned_bus,
